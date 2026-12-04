@@ -78,9 +78,8 @@ namespace RaidTriage
             }
 
             Text.Font = GameFont.Small;
-            Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width, RowHeight), $"Downed humans on map: {rows.Count}");
 
-            Rect outRect = new Rect(inRect.x, inRect.y + RowHeight + 4f, inRect.width, inRect.height - RowHeight - 4f);
+            Rect outRect = inRect;
             Rect viewRect = new Rect(0f, 0f, Mathf.Max(ContentWidth, outRect.width - ScrollBarWidth), (rows.Count + 1) * RowHeight);
 
             Widgets.BeginScrollView(outRect, ref scrollPosition, viewRect);
