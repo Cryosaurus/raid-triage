@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+
+  <MainButtonDef>
+    <defName>RaidTriage_Triage</defName>
+    <label>triage</label>
+    <description>Downed pawns on the map</description>
+    <tabWindowClass>RaidTriage.MainTabWindow_Triage</tabWindowClass>
+    <order>55</order>
+    <closesWorldView>true</closesWorldView>
+  </MainButtonDef>
+
+</Defs>
