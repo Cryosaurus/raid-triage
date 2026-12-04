@@ -3,7 +3,7 @@
   <name>Raid Triage</name>
   <author>Snowraptor</author>
   <packageId>Snowraptor.RaidTriage</packageId>
-  <description>See at a glance the status of any downed pawns on the map and which are able to be saved. You're going to release them right? Right?</description>
+  <description>See at a glance the status of any downed pawns on the map and which are worth trying to save.</description>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
