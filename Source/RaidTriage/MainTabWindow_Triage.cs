@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using RimWorld;
 using UnityEngine;
 using Verse;
@@ -23,6 +24,9 @@ namespace RaidTriage
         private const float SkillsX = BleedX + BleedWidth + 8f;
         private const float SkillWidth = 60f;
         private const float ScrollBarWidth = 16f;
+        private const float FilterFieldWidth = 36f;
+        private const float FilterFieldHeight = 24f;
+        private const int MaxSkillLevel = 20;
 
         private static readonly Color DisabledSkillColor = new Color(1f, 1f, 1f, 0.4f);
         private static readonly Texture2D SortAscendingIcon = ContentFinder<Texture2D>.Get("UI/Icons/Sorting");
@@ -33,6 +37,8 @@ namespace RaidTriage
         private float nextRefreshTime;
         private SkillDef sortSkill;
         private bool sortDescending;
+        private int[] minSkillLevels;
+        private string[] minSkillBuffers;
 
         private static List<SkillDef> skillDefsCached;
 
@@ -49,6 +55,7 @@ namespace RaidTriage
         {
             public Pawn pawn;
             public string name;
+            public string traitsTooltip;
             public string faction;
             public string bleedOut;
             public int ticksToBleedOut;
@@ -67,6 +74,11 @@ namespace RaidTriage
         public override void PreOpen()
         {
             base.PreOpen();
+            if (minSkillLevels == null || minSkillLevels.Length != SkillDefs.Count)
+            {
+                minSkillLevels = new int[SkillDefs.Count];
+                minSkillBuffers = new string[SkillDefs.Count];
+            }
             Refresh();
         }
 
@@ -80,13 +92,14 @@ namespace RaidTriage
             Text.Font = GameFont.Small;
 
             Rect outRect = inRect;
-            Rect viewRect = new Rect(0f, 0f, Mathf.Max(ContentWidth, outRect.width - ScrollBarWidth), (rows.Count + 1) * RowHeight);
+            Rect viewRect = new Rect(0f, 0f, Mathf.Max(ContentWidth, outRect.width - ScrollBarWidth), (rows.Count + 2) * RowHeight);
 
             Widgets.BeginScrollView(outRect, ref scrollPosition, viewRect);
-            DoHeader(new Rect(0f, 0f, viewRect.width, RowHeight));
+            DoFilters(new Rect(0f, 0f, viewRect.width, RowHeight));
+            DoHeader(new Rect(0f, RowHeight, viewRect.width, RowHeight));
             for (int i = 0; i < rows.Count; i++)
             {
-                DoRow(new Rect(0f, (i + 1) * RowHeight, viewRect.width, RowHeight), rows[i], i);
+                DoRow(new Rect(0f, (i + 2) * RowHeight, viewRect.width, RowHeight), rows[i], i);
             }
             Widgets.EndScrollView();
         }
@@ -99,11 +112,13 @@ namespace RaidTriage
                 {
                     pawn = p,
                     name = p.LabelShortCap,
+                    traitsTooltip = TraitsTooltip(p),
                     faction = p.Faction?.Name ?? "No faction",
                     bleedOut = BleedOutLabel(p),
                     ticksToBleedOut = HealthUtility.TicksUntilDeathDueToBloodLoss(p),
                     skills = SkillDefs.Select(s => MakeSkillCell(p, s)).ToArray(),
                 })
+                .Where(PassesFilters)
                 .ToList();
 
             if (sortSkill != null)
@@ -119,6 +134,19 @@ namespace RaidTriage
                     .ThenBy(r => r.name)
                     .ToList();
             }
+        }
+
+        private bool PassesFilters(Row row)
+        {
+            for (int i = 0; i < minSkillLevels.Length; i++)
+            {
+                // Disabled skills have sortLevel -1, so any non-zero minimum excludes them.
+                if (minSkillLevels[i] > 0 && row.skills[i].sortLevel < minSkillLevels[i])
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         private void ClickSortColumn(SkillDef def)
@@ -175,6 +203,36 @@ namespace RaidTriage
             return new SkillCell { level = record.Level.ToString(), sortLevel = record.Level, passion = passion, tooltip = tooltip };
         }
 
+        private void DoFilters(Rect rect)
+        {
+            Text.Anchor = TextAnchor.MiddleRight;
+            Widgets.Label(new Rect(rect.x, rect.y, SkillsX - 8f, rect.height), "Minimum skill");
+            Text.Anchor = TextAnchor.UpperLeft;
+
+            bool changed = false;
+            for (int i = 0; i < SkillDefs.Count; i++)
+            {
+                Rect field = new Rect(
+                    rect.x + SkillsX + i * SkillWidth + (SkillWidth - FilterFieldWidth) / 2f,
+                    rect.y + (rect.height - FilterFieldHeight) / 2f,
+                    FilterFieldWidth,
+                    FilterFieldHeight);
+                int before = minSkillLevels[i];
+                Widgets.TextFieldNumeric(field, ref minSkillLevels[i], ref minSkillBuffers[i], 0, MaxSkillLevel);
+                // TextFieldNumeric keeps the last value when the field is emptied; treat empty as no minimum.
+                if (minSkillBuffers[i].NullOrEmpty())
+                {
+                    minSkillLevels[i] = 0;
+                }
+                TooltipHandler.TipRegion(field, $"Only show pawns with {SkillDefs[i].LabelCap} at or above this level.");
+                changed |= minSkillLevels[i] != before;
+            }
+            if (changed)
+            {
+                Refresh();
+            }
+        }
+
         private void DoHeader(Rect rect)
         {
             Text.Anchor = TextAnchor.MiddleLeft;
@@ -214,6 +272,7 @@ namespace RaidTriage
 
             Rect selectRect = new Rect(rect.x, rect.y, NameX + NameWidth, rect.height);
             Widgets.DrawHighlightIfMouseover(selectRect);
+            TooltipHandler.TipRegion(selectRect, row.traitsTooltip);
             if (Widgets.ButtonInvisible(selectRect) && row.pawn.Spawned)
             {
                 CameraJumper.TryJumpAndSelect(row.pawn);
@@ -257,6 +316,32 @@ namespace RaidTriage
             }
 
             TooltipHandler.TipRegion(rect, cell.tooltip);
+        }
+
+        // Lists every trait with no cap: mods can give pawns far more than vanilla's 3, and tooltips size to fit.
+        private static string TraitsTooltip(Pawn pawn)
+        {
+            List<Trait> traits = pawn.story?.traits?.allTraits;
+            StringBuilder sb = new StringBuilder();
+            if (traits.NullOrEmpty())
+            {
+                sb.AppendLine("No traits");
+            }
+            else
+            {
+                foreach (Trait trait in traits)
+                {
+                    sb.Append(trait.LabelCap);
+                    if (trait.Suppressed)
+                    {
+                        sb.Append(" (suppressed)".Colorize(ColoredText.SubtleGrayColor));
+                    }
+                    sb.AppendLine();
+                }
+            }
+            sb.AppendLine();
+            sb.Append("Click to jump to pawn.");
+            return sb.ToString();
         }
 
         private static string BleedOutLabel(Pawn pawn)
