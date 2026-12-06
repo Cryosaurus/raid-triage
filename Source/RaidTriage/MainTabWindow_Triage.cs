@@ -42,6 +42,8 @@ namespace RaidTriage
         private int[] minSkillLevels;
         private string[] minSkillBuffers;
         internal bool requireBionics;
+        internal readonly HashSet<TraitOption> requiredTraits = new HashSet<TraitOption>();
+        internal readonly HashSet<TraitOption> excludedTraits = new HashSet<TraitOption>();
 
         private static List<SkillDef> skillDefsCached;
 
@@ -122,7 +124,8 @@ namespace RaidTriage
 
         internal void FiltersChanged() => Refresh();
 
-        private bool AnyAdvancedFilterActive => requireBionics;
+        private bool AnyAdvancedFilterActive =>
+            requireBionics || requiredTraits.Count > 0 || excludedTraits.Count > 0;
 
         private void DoAdvancedFiltersButton(Rect rect)
         {
@@ -178,6 +181,14 @@ namespace RaidTriage
         private bool PassesFilters(Row row)
         {
             if (requireBionics && !row.hasBionics)
+            {
+                return false;
+            }
+            if (requiredTraits.Count > 0 && !requiredTraits.Any(t => t.IsActiveOn(row.pawn)))
+            {
+                return false;
+            }
+            if (excludedTraits.Any(t => t.IsActiveOn(row.pawn)))
             {
                 return false;
             }
