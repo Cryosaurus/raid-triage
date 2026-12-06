@@ -31,6 +31,8 @@ namespace RaidTriage
         private static readonly Color DisabledSkillColor = new Color(1f, 1f, 1f, 0.4f);
         private static readonly Texture2D SortAscendingIcon = ContentFinder<Texture2D>.Get("UI/Icons/Sorting");
         private static readonly Texture2D SortDescendingIcon = ContentFinder<Texture2D>.Get("UI/Icons/SortingDescending");
+        private static readonly Texture2D AdvancedFiltersIcon = ContentFinder<Texture2D>.Get("UI/Buttons/Plus");
+        private static readonly Color ActiveFilterColor = new Color(1f, 0.85f, 0.3f);
 
         private Vector2 scrollPosition;
         private List<Row> rows = new List<Row>();
@@ -39,6 +41,7 @@ namespace RaidTriage
         private bool sortDescending;
         private int[] minSkillLevels;
         private string[] minSkillBuffers;
+        internal bool requireBionics;
 
         private static List<SkillDef> skillDefsCached;
 
@@ -59,6 +62,7 @@ namespace RaidTriage
             public string faction;
             public string bleedOut;
             public int ticksToBleedOut;
+            public bool hasBionics;
             public SkillCell[] skills;
         }
 
@@ -91,17 +95,51 @@ namespace RaidTriage
 
             Text.Font = GameFont.Small;
 
-            Rect outRect = inRect;
-            Rect viewRect = new Rect(0f, 0f, Mathf.Max(ContentWidth, outRect.width - ScrollBarWidth), (rows.Count + 2) * RowHeight);
+            float fixedHeight = 2f * RowHeight;
+            Rect outRect = new Rect(inRect.x, inRect.y + fixedHeight, inRect.width, inRect.height - fixedHeight);
+            Rect viewRect = new Rect(0f, 0f, Mathf.Max(ContentWidth, outRect.width - ScrollBarWidth), rows.Count * RowHeight);
+
+            // Filters and header stay put vertically but follow the table's horizontal scroll.
+            Rect band = new Rect(inRect.x, inRect.y, inRect.width - ScrollBarWidth, fixedHeight);
+            Widgets.BeginGroup(band);
+            DoFilters(new Rect(-scrollPosition.x, 0f, viewRect.width, RowHeight));
+            DoHeader(new Rect(-scrollPosition.x, RowHeight, viewRect.width, RowHeight));
+            Widgets.EndGroup();
+
+            DoAdvancedFiltersButton(new Rect(
+                inRect.xMax - ScrollBarWidth,
+                inRect.y + (RowHeight - ScrollBarWidth) / 2f,
+                ScrollBarWidth,
+                ScrollBarWidth));
 
             Widgets.BeginScrollView(outRect, ref scrollPosition, viewRect);
-            DoFilters(new Rect(0f, 0f, viewRect.width, RowHeight));
-            DoHeader(new Rect(0f, RowHeight, viewRect.width, RowHeight));
             for (int i = 0; i < rows.Count; i++)
             {
-                DoRow(new Rect(0f, (i + 2) * RowHeight, viewRect.width, RowHeight), rows[i], i);
+                DoRow(new Rect(0f, i * RowHeight, viewRect.width, RowHeight), rows[i], i);
             }
             Widgets.EndScrollView();
+        }
+
+        internal void FiltersChanged() => Refresh();
+
+        private bool AnyAdvancedFilterActive => requireBionics;
+
+        private void DoAdvancedFiltersButton(Rect rect)
+        {
+            Color baseColor = AnyAdvancedFilterActive ? ActiveFilterColor : Color.white;
+            if (Widgets.ButtonImage(rect, AdvancedFiltersIcon, baseColor))
+            {
+                Dialog_AdvancedFilters open = Find.WindowStack.WindowOfType<Dialog_AdvancedFilters>();
+                if (open != null)
+                {
+                    Find.WindowStack.Notify_ClickedInsideWindow(open);
+                }
+                else
+                {
+                    Find.WindowStack.Add(new Dialog_AdvancedFilters(this));
+                }
+            }
+            TooltipHandler.TipRegion(rect, AnyAdvancedFilterActive ? "Advanced filters (active)" : "Advanced filters");
         }
 
         private void Refresh()
@@ -116,6 +154,7 @@ namespace RaidTriage
                     faction = p.Faction?.Name ?? "No faction",
                     bleedOut = BleedOutLabel(p),
                     ticksToBleedOut = HealthUtility.TicksUntilDeathDueToBloodLoss(p),
+                    hasBionics = p.health.hediffSet.hediffs.Any(h => h.def.countsAsAddedPartOrImplant),
                     skills = SkillDefs.Select(s => MakeSkillCell(p, s)).ToArray(),
                 })
                 .Where(PassesFilters)
@@ -138,6 +177,10 @@ namespace RaidTriage
 
         private bool PassesFilters(Row row)
         {
+            if (requireBionics && !row.hasBionics)
+            {
+                return false;
+            }
             for (int i = 0; i < minSkillLevels.Length; i++)
             {
                 // Disabled skills have sortLevel -1, so any non-zero minimum excludes them.
